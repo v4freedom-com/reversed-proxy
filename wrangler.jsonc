@@ -7,5 +7,19 @@
 	},
 	"observability": {
 		"enabled": true
+	},
+	// `wrangler deploy --env staging`. vars and observability are not
+	// inherited by an environment, so they are repeated here. PROXY_KEY is a
+	// secret: `wrangler secret put PROXY_KEY --env staging`.
+	"env": {
+		"staging": {
+			"name": "reversed-proxy-staging",
+			"vars": {
+				"TARGET_HOST": "staging-api.v4f.info"
+			},
+			"observability": {
+				"enabled": true
+			}
+		}
 	}
 }
