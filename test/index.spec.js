@@ -51,4 +51,49 @@ describe('reversed-proxy', () => {
 		// the key must not leak to the upstream
 		expect(upstream.mock.calls[0][0].headers.get('x-proxy-key')).toBeNull();
 	});
+
+	describe('visitor IP forwarding', () => {
+		const SECRET = 'ip-secret';
+		const forward = async (headers, options = { clientIpSecret: SECRET }, remoteIp) => {
+			const upstream = vi.fn(async () => new Response('ok'));
+			vi.stubGlobal('fetch', upstream);
+			await createProxy(options)(new Request('https://proxy.example.com/x', { headers }), remoteIp);
+			return upstream.mock.calls[0][0].headers;
+		};
+
+		it('signs the platform visitor IP for the API', async () => {
+			const h = await forward({ 'cf-connecting-ip': '149.233.170.87', 'x-forwarded-for': '1.1.1.1' });
+			expect(h.get('x-v4f-client-ip')).toBe('149.233.170.87');
+			expect(h.get('x-v4f-client-ip-auth')).toBe(SECRET);
+		});
+
+		it('falls back to x-forwarded-for first hop, then the socket address', async () => {
+			const xff = await forward({ 'x-forwarded-for': '149.233.170.87, 10.0.0.1' });
+			expect(xff.get('x-v4f-client-ip')).toBe('149.233.170.87');
+			const socket = await forward({}, { clientIpSecret: SECRET }, '203.0.113.9');
+			expect(socket.get('x-v4f-client-ip')).toBe('203.0.113.9');
+		});
+
+		it('drops client-supplied copies of its own headers', async () => {
+			const h = await forward({ 'x-v4f-client-ip': '8.8.8.8', 'x-v4f-client-ip-auth': 'guess', 'cf-connecting-ip': '149.233.170.87' });
+			expect(h.get('x-v4f-client-ip')).toBe('149.233.170.87');
+			expect(h.get('x-v4f-client-ip-auth')).toBe(SECRET);
+		});
+
+		it('keeps a value already signed by another proxy hop', async () => {
+			const h = await forward({ 'x-v4f-client-ip': '149.233.170.87', 'x-v4f-client-ip-auth': SECRET, 'cf-connecting-ip': '104.22.83.56' });
+			expect(h.get('x-v4f-client-ip')).toBe('149.233.170.87');
+		});
+
+		it('adds nothing and strips spoofed headers when no secret is configured', async () => {
+			const h = await forward({ 'x-v4f-client-ip': '8.8.8.8', 'x-v4f-client-ip-auth': 'x', 'cf-connecting-ip': '149.233.170.87' }, {});
+			expect(h.get('x-v4f-client-ip')).toBeNull();
+			expect(h.get('x-v4f-client-ip-auth')).toBeNull();
+		});
+
+		it('ignores malformed IP values', async () => {
+			const h = await forward({ 'cf-connecting-ip': 'evil, value', 'x-forwarded-for': 'nope' });
+			expect(h.get('x-v4f-client-ip')).toBeNull();
+		});
+	});
 });

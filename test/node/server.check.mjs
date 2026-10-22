@@ -63,3 +63,19 @@ test('returns 502 when upstream fails', async (t) => {
 		assert.equal((await realFetch(`${base}/x`)).status, 502);
 	});
 });
+
+test('passes the socket address as the visitor IP fallback', async (t) => {
+	const realFetch = globalThis.fetch;
+	let seen;
+	t.mock.method(globalThis, 'fetch', async (request) => {
+		seen = request.headers;
+		return new Response('ok');
+	});
+
+	await withServer({ clientIpSecret: 's' }, async (base) => {
+		await realFetch(`${base}/x`);
+	});
+
+	assert.match(seen.get('x-v4f-client-ip'), /127\.0\.0\.1$/);
+	assert.equal(seen.get('x-v4f-client-ip-auth'), 's');
+});

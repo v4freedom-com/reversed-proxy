@@ -9,7 +9,7 @@ const DECODED_RESPONSE = new Set(['content-encoding', 'content-length']);
 
 export const HEALTH_PATH = '/__health';
 
-/** Wrap a `(Request) => Promise<Response>` handler in a Node http server. */
+/** Wrap a `(Request, remoteIp?) => Promise<Response>` handler in a Node http server. */
 export function createNodeServer(handler) {
 	return createServer(async (req, res) => {
 		if (req.url === HEALTH_PATH) {
@@ -18,7 +18,7 @@ export function createNodeServer(handler) {
 		}
 
 		try {
-			const response = await handler(toRequest(req));
+			const response = await handler(toRequest(req), req.socket.remoteAddress);
 			res.statusCode = response.status;
 			for (const [name, value] of response.headers) {
 				const lower = name.toLowerCase();
